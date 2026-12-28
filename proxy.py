@@ -1029,6 +1029,11 @@ def copilot_manual_importar(texto, nombre):
     if not c_email:
         return {"ok": False, "mensaje": "El CSV necesita una columna con el correo de cada persona. "
                                        "Columnas encontradas: " + (", ".join(cabecera) or "ninguna")}
+    # Un fichero con correo y departamento, y sin nombre, es el de departamentos subido en el botón equivocado.
+    es_dep = columna(cabecera, "depart") or columna(cabecera, "dpto")
+    if "departamento" in nombre.lower() or (es_dep and len(cabecera) <= 2):
+        return {"ok": False, "mensaje": "Este parece el fichero de departamentos, no la lista de usuarios de Copilot. "
+                                       "Cárgalo con el botón «Cargar departamentos (CSV)»."}
     c_nombre = (columna(cabecera, "display") or columna(cabecera, "nombre") or columna(cabecera, "usuario")
                 or columna(cabecera, "name", sin=("principal",)))
     personas, vistos = [], set()
