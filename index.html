@@ -1939,7 +1939,9 @@ function infOrigenDpto(){
 }
 /* agrupa personas por departamento; cada persona aporta {email,uso(bool),coste,...sumas} */
 function infPorDpto(pers,sumas){
-  var m={};pers.forEach(function(p){var d=infDpto(p.email),x=m[d]||(m[d]={nombre:d,n:0,uso:0,coste:0});x.n++;if(p.uso)x.uso++;x.coste+=p.coste||0;
+  /* «Logistica» y «Logística» son el mismo departamento: se juntan y se muestra la forma con acentos */
+  var m={};pers.forEach(function(p){var nom=infDpto(p.email),d=nom.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim(),x=m[d]||(m[d]={nombre:nom,n:0,uso:0,coste:0});
+    if(/[^\x00-\x7f]/.test(nom)&&!/[^\x00-\x7f]/.test(x.nombre))x.nombre=nom;x.n++;if(p.uso)x.uso++;x.coste+=p.coste||0;
     (sumas||[]).forEach(function(s){if(p[s]!=null)x[s]=(x[s]||0)+p[s]})});
   return Object.keys(m).map(function(k){return m[k]}).sort(function(a,b){return(a.nombre==="Sin departamento")-(b.nombre==="Sin departamento")||b.n-a.n||a.nombre.localeCompare(b.nombre,"es")});
 }
