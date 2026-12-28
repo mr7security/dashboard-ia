@@ -117,7 +117,11 @@ html.con-informe{overflow:hidden}
 .inf-demo{background:#fff4d6;border:1px solid #C49A2A;padding:8px 12px;border-radius:3px;font-weight:600}
 @media screen and (max-width:700px){#inf-papel{padding:22px 16px}.inf-datos{grid-template-columns:repeat(2,1fr)}.inf-t{display:block;overflow-x:auto}}
 @media print{
-  @page{size:A4;margin:14mm}
+  /* con cajas de margen propias el navegador no añade su cabecera ni su pie (fecha y dirección de la página) */
+  @page{size:A4;margin:14mm 14mm 16mm;
+    @bottom-left{content:"SGP · Informe de uso de inteligencia artificial";font:8pt Inter,system-ui,sans-serif;color:#5a6577}
+    @bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Inter,system-ui,sans-serif;color:#5a6577}
+    @top-left{content:""}@top-right{content:""}}
   html,body{background:#fff!important;overflow:visible!important}
   body{zoom:1!important}
   html.con-informe body>*:not(#informe){display:none!important}
@@ -1926,11 +1930,22 @@ document.addEventListener("input",function(e){if(e.target.id==="l-buscar"){CL.bu
    sección por herramienta (ChatGPT, Claude y Copilot). Se genera en el
    navegador con los mismos datos del panel, siempre de todas las empresas.
    ===================================================================== */
-function infDpto(email){
+/* Los grupos suelen estar escritos sin acentos: «Prevencion», «Logistica». En el informe se muestran bien. */
+var INF_ACENTO={logistica:"Logística",informatica:"Informática",tecnica:"Técnica",tecnico:"Técnico",juridico:"Jurídico",juridica:"Jurídica",economico:"Económico",fabrica:"Fábrica",quimica:"Química",mecanica:"Mecánica",electrica:"Eléctrica",ceramica:"Cerámica",grafico:"Gráfico",estrategia:"Estrategia",telefonia:"Telefonía",contaduria:"Contaduría",tesoreria:"Tesorería",ingenieria:"Ingeniería",auditoria:"Auditoría",asesoria:"Asesoría",secretaria:"Secretaría",energia:"Energía",tecnologia:"Tecnología",almacen:"Almacén",expedicion:"Expedición"};
+function infAcentos(nombre){
+  return String(nombre).split(/(\s+)/).map(function(w){
+    if(/[^\x00-\x7f]/.test(w)||!/[a-z]/i.test(w))return w;
+    var k=w.toLowerCase(),d=INF_ACENTO[k];
+    if(d)return w===w.toUpperCase()&&w.length>1?d.toUpperCase():d;
+    return w.replace(/([cs])ion$/,"$1ión").replace(/([CS])ION$/,"$1IÓN");
+  }).join("");
+}
+function infDpto(email){return infAcentos(infDptoBruto(email))}
+function infDptoBruto(email){
   var m=D.departamentos&&D.departamentos.mapa;
   if(m&&m[email])return m[email];
   /* quien no está en el fichero de departamentos toma su grupo de ChatGPT */
-  var g=infDpto.grupos;if(!g){g=infDpto.grupos={};((D.grupos&&D.grupos.grupos)||[]).forEach(function(x){(x.miembros||[]).forEach(function(e){if(!g[e])g[e]=x.nombre})})}
+  var g=infDptoBruto.grupos;if(!g){g=infDptoBruto.grupos={};((D.grupos&&D.grupos.grupos)||[]).forEach(function(x){(x.miembros||[]).forEach(function(e){if(!g[e])g[e]=x.nombre})})}
   return g[email]||"Sin departamento";
 }
 function infOrigenDpto(){
@@ -2029,7 +2044,7 @@ function infSeccionCopilot(R){
 }
 function infGenerar(){
   /* el informe es siempre de toda la organización, aunque el panel esté filtrado por empresa */
-  var emp=F.empresa,Kprev=K;F.empresa="";infDpto.grupos=null;K=calcular();
+  var emp=F.empresa,Kprev=K;F.empresa="";infDptoBruto.grupos=null;K=calcular();
   var R={},sg,sc,sp;
   try{sg=infSeccionGPT(R);sc=infSeccionClaude(R);sp=infSeccionCopilot(R)}finally{F.empresa=emp;K=Kprev}
   var todas=[["ChatGPT Enterprise",R.gpt],["Claude Team",R.claude],["Microsoft 365 Copilot",R.copilot]],filas=todas.filter(function(x){return x[1]}),faltan=todas.filter(function(x){return !x[1]});
