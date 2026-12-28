@@ -981,12 +981,16 @@ def claude_importar(texto, nombre, desde, hasta):
     # Un informe del mismo periodo sustituye al anterior.
     almacen["informes"] = [i for i in almacen["informes"] if (i.get("desde"), i.get("hasta")) != (desde, hasta)]
     almacen["informes"].append({"id": "%s_%s" % (desde, hasta), "subido": ahora, "nombre": nombre,
-                                "desde": desde, "hasta": hasta, "filas": datos, "fuera": sorted(fuera)})
+                                "desde": desde, "hasta": hasta, "filas": datos, "fuera": sorted(fuera),
+                                # claude.ai nombra así la variante que solo trae el uso facturado aparte
+                                "facturado": "billed" in nombre.lower()})
     almacen["informes"].sort(key=lambda i: (i["hasta"], i["desde"]))
     escribir_json(ARCHIVO_CLAUDE, almacen)
     return {"ok": True, "tipo": "gasto", "filas": len(datos),
-            "mensaje": "Informe de gasto del %s al %s cargado: %d filas, %d personas." % (
-                desde, hasta, len(datos), len(set(d[0] for d in datos)))}
+            "mensaje": "Informe de gasto del %s al %s cargado: %d filas, %d personas.%s" % (
+                desde, hasta, len(datos), len(set(d[0] for d in datos)),
+                " Ojo: es la variante «billed only», que solo trae el uso facturado aparte y no todo el uso."
+                if "billed" in nombre.lower() else "")}
 
 
 def departamentos_importar(texto, nombre):
@@ -1060,6 +1064,7 @@ def tabla_claude(almacen, cfg, subida):
     for n, inf in enumerate(informes):
         res["informes"].append({"id": inf.get("id"), "nombre": inf.get("nombre", ""), "desde": inf.get("desde"),
                                 "hasta": inf.get("hasta"), "subido": inf.get("subido"), "n": len(inf.get("filas", [])),
+                                "facturado": bool(inf.get("facturado")),
                                 "fuera": [persona(e) for e in inf.get("fuera", [])]})
         for f in inf.get("filas", []):
             prod = productos.setdefault(f[1] or "Sin indicar", len(productos))
