@@ -333,7 +333,9 @@ footer{font-size:12px;color:var(--tenue);text-align:center;padding-top:6px}
     <span id="inf-msg" role="status"></span>
     <span id="inf-dep" hidden><span id="inf-dep-txt"></span>
       <label class="btn">Cargar departamentos (CSV)<input type="file" id="inf-dep-fichero" accept=".csv,text/csv" hidden></label>
-      <button class="btn" type="button" id="inf-dep-borrar" hidden>Quitar</button></span>
+      <button class="btn" type="button" id="inf-dep-borrar" hidden>Quitar</button>
+      <label class="btn">Cargar usuarios de Copilot (CSV)<input type="file" id="inf-cop-fichero" accept=".csv,text/csv" hidden></label>
+      <button class="btn" type="button" id="inf-cop-borrar" hidden>Quitar</button></span>
     <button class="btn principal" type="button" id="inf-imprimir">Imprimir o guardar en PDF</button>
   </div>
   <article id="inf-papel"></article>
@@ -1948,8 +1950,10 @@ function infTabla(cab,filas,pie){
 }
 function infBloque(titulo,cuerpo){return '<div class="inf-bloque"><h3>'+titulo+'</h3>'+cuerpo+'</div>'}
 function infDatos(lista){return '<div class="inf-datos">'+lista.filter(Boolean).map(function(d){return '<div><span>'+d[0]+'</span><b'+(String(d[1]).replace(/<[^>]*>/g,"").length>16?' class="largo"':"")+'>'+d[1]+'</b>'+(d[2]?'<small>'+d[2]+'</small>':"")+'</div>'}).join("")+'</div>'}
-function infUso(n,t){return num(n)+' <span class="inf-s">('+pct(n,t)+' %)</span>'}
-function infTablaDpto(filas,extra,total){
+function infUso(n,t){return n==null?"—":num(n)+' <span class="inf-s">('+pct(n,t)+' %)</span>'}
+function infTablaDpto(filas,extra,total,sinUso){
+  if(sinUso)return infTabla([["Departamento"],["Usuarios",1],["Coste al mes",1]],filas.map(function(f){return[esc(f.nombre),num(f.n),total?dinero(f.coste):"—"]}),
+    ["Total",num(filas.reduce(function(a,f){return a+f.n},0)),total?dinero(filas.reduce(function(a,f){return a+f.coste},0)):"—"]);
   var cab=[["Departamento"],["Usuarios",1],["En uso",1],["Coste al mes",1]].concat(extra.map(function(e){return[e[0],1]}));
   var T={n:0,uso:0,coste:0};filas.forEach(function(f){T.n+=f.n;T.uso+=f.uso;T.coste+=f.coste;extra.forEach(function(e){if(f[e[1]]!=null)T[e[1]]=(T[e[1]]||0)+f[e[1]]})});
   return infTabla(cab,filas.map(function(f){return[esc(f.nombre),num(f.n),infUso(f.uso,f.n),total?dinero(f.coste):"—"].concat(extra.map(function(e){return e[2](f[e[1]])}))}),
@@ -1995,8 +1999,17 @@ function infSeccionClaude(R){
   return '<p class="inf-per">'+(k.I?"Uso del "+fechaLarga(k.I.desde)+" al "+fechaLarga(k.I.hasta)+" (informe de gasto de claude.ai)":"Sin informe de gasto cargado")+(C.miembros?" · miembros a "+fechaLarga(C.miembros.subido):"")+'</p>'+h;
 }
 function infSeccionCopilot(R){
-  var C=D.copilot;if(!C||C.estado==="sin_configurar")return '<p class="inf-vacio">Copilot todavía no está conectado al panel.</p>';
-  if(!(C.personas||[]).length)return '<p class="inf-vacio">No se han podido leer los datos de Copilot.</p>';
+  var C=D.copilot;
+  if(!C||!(C.personas||[]).length){
+    /* sin conexión con Microsoft: lo que se haya cargado a mano (lista de personas o número de licencias) */
+    var M=D.copilot_manual||{personas:[]},lista=M.personas||[],n=lista.length||+D.cfg.copilot_licencias||0,pr=+D.cfg.precio_copilot||0;
+    if(!n)return '<p class="inf-vacio">'+(!C||C.estado==="sin_configurar"?"Copilot todavía no está conectado al panel.":"No se han podido leer los datos de Copilot.")+'</p>';
+    R.copilot={n:n,uso:null,mes:n*pr,extra:null,emails:lista.map(function(p){return p.email})};
+    var hm=infDatos([["Usuarios con licencia",num(n)],["Coste por puesto",pr?dinero(pr,2):"—","al mes"],pr?["Licencias al mes",dinero(n*pr),dinero(n*pr*12)+" al año"]:null,["Uso","Sin datos","Copilot no está conectado al panel"]]);
+    if(lista.length)hm+=infBloque("Usuarios por departamento",infTablaDpto(infPorDpto(lista.map(function(p){return{email:p.email,uso:false,coste:pr}})),[],n*pr,true));
+    return '<p class="inf-per">'+(lista.length?"Lista de usuarios cargada a mano el "+fechaLarga(M.subido):"Número de licencias indicado en la configuración del panel")+'</p>'+hm+
+      '<p class="inf-nota">Mientras Copilot no esté conectado con Microsoft 365, el panel no sabe quién lo usa ni en qué aplicaciones: solo cuántas licencias hay y lo que cuestan.</p>';
+  }
   var dias=CP.dias;CP.dias=30;var k=cpCalc();CP.dias=dias;var t=k.P.length;
   R.copilot={n:t,uso:k.est.activo,mes:k.costeMes,extra:null,emails:C.anonimo?[]:k.P.map(function(p){return p.email})};
   var h=infDatos([["Usuarios con licencia",num(t)],["En uso",num(k.est.activo),pct(k.est.activo,t)+" % · últimos "+k.da+" días"],["Paradas",num(k.est.parado),"más de "+k.da+" días sin uso"],["Sin estrenar",num(k.est.sin_uso),"nunca lo han usado"],
@@ -2015,12 +2028,12 @@ function infGenerar(){
   try{sg=infSeccionGPT(R);sc=infSeccionClaude(R);sp=infSeccionCopilot(R)}finally{F.empresa=emp;K=Kprev}
   var todas=[["ChatGPT Enterprise",R.gpt],["Claude Team",R.claude],["Microsoft 365 Copilot",R.copilot]],filas=todas.filter(function(x){return x[1]}),faltan=todas.filter(function(x){return !x[1]});
   var T={n:0,uso:0,mes:0},todos={};
-  filas.forEach(function(x){var r=x[1];T.n+=r.n;T.uso+=r.uso;T.mes+=r.mes;r.emails.forEach(function(e){todos[e]=(todos[e]||0)+1})});
+  T.nUso=0;filas.forEach(function(x){var r=x[1];T.n+=r.n;if(r.uso!=null){T.uso+=r.uso;T.nUso+=r.n}T.mes+=r.mes;r.emails.forEach(function(e){todos[e]=(todos[e]||0)+1})});
   var distintas=Object.keys(todos).length,varias=Object.keys(todos).filter(function(e){return todos[e]>1}).length;
   var resumen=infTabla([["Herramienta"],["Usuarios",1],["En uso",1],["Coste medio por puesto",1],["Licencias al mes",1],["Licencias al año",1],["Uso aparte (periodo)",1]],
     filas.map(function(x){var r=x[1];return[x[0],num(r.n),infUso(r.uso,r.n),r.mes&&r.n?dinero(r.mes/r.n,2):"—",r.mes?dinero(r.mes):"—",r.mes?dinero(r.mes*12):"—",r.extra==null?"—":dinero(r.extra,2)]})
       .concat(faltan.map(function(x){return[x[0]+' <span class="inf-s">(sin datos en el panel)</span>',"—","—","—","—","—","—"]})),
-    ["Total",num(T.n),infUso(T.uso,T.n),"",dinero(T.mes),dinero(T.mes*12),""]);
+    ["Total",num(T.n),infUso(T.uso,T.nUso),"",dinero(T.mes),dinero(T.mes*12),""]);
   /* coste global: licencias más el uso aparte, llevado a un mes medio (30,4 días) */
   var G9={lic:0,uso:0},filasG=filas.map(function(x){var r=x[1],u=r.extra!=null&&r.dias?r.extra/r.dias*30.4:0;G9.lic+=r.mes;G9.uso+=u;
     return[x[0],r.mes?dinero(r.mes):"—",r.extra!=null&&r.dias?dinero(u,2):"—",dinero(r.mes+u),dinero((r.mes+u)*12)]});
@@ -2034,13 +2047,13 @@ function infGenerar(){
   var logo=document.querySelector(".logo.claro"),hoy=new Date();
   return '<header class="inf-cab">'+(logo?'<img alt="SGP" src="'+logo.src+'">':"")+'<div><h1>Informe de uso de inteligencia artificial</h1><p>'+esc(D.organizacion||"")+(D.organizacion?" · ":"")+'Informe a gerencia · '+fmtReloj(hoy).split(",").slice(0,2).join(",")+'</p></div></header>'+
     (D.demo?'<p class="inf-demo">Datos simulados: este informe no refleja el uso real.</p>':"")+
-    '<section><h2>1. Resumen</h2>'+infDatos([["Licencias en total",num(T.n),faltan.length?"sumando "+filas.map(function(x){return x[0].split(" ")[0]}).join(" y "):"sumando las tres herramientas"],["Personas distintas",num(distintas),"con al menos una licencia"],["Con más de una herramienta",num(varias),distintas?pct(varias,distintas)+" % de las personas":""],["Coste de licencias",dinero(T.mes),"al mes · "+dinero(T.mes*12)+" al año"]])+resumen+
+    '<section><h2>1. Resumen</h2>'+infDatos([["Licencias en total",num(T.n),faltan.length?"sumando "+filas.map(function(x){return x[0].indexOf("Copilot")>=0?"Copilot":x[0].split(" ")[0]}).join(" y "):"sumando las tres herramientas"],["Personas distintas",num(distintas),"con al menos una licencia"],["Con más de una herramienta",num(varias),distintas?pct(varias,distintas)+" % de las personas":""],["Coste de licencias",dinero(T.mes),"al mes · "+dinero(T.mes*12)+" al año"]])+resumen+
     '<p class="inf-nota">«En uso» significa con actividad en los últimos '+D.cfg.dias_activo+' días en ChatGPT y Copilot, y con uso dentro del periodo del informe de gasto en Claude. El coste por puesto es el precio mensual de cada licencia configurado en el panel.</p></section>'+
     '<section><h2>2. ChatGPT Enterprise</h2>'+sg+'</section>'+
     '<section><h2>3. Claude Team</h2>'+sc+'</section>'+
     '<section><h2>4. Microsoft 365 Copilot</h2>'+sp+'</section>'+
     global+'<section><h2>6. Notas</h2><ul class="inf-notas"><li>'+infOrigenDpto()+'</li><li>Importes en '+esc(D.cfg.moneda||"USD")+', sin impuestos. Los importes que los proveedores dan en dólares se convierten al cambio configurado en el panel ('+String(D.cfg.usd_a_moneda||1).replace(".",",")+').</li>'+
-    '<li>ChatGPT: datos de la API de administración de OpenAI. Claude: ficheros exportados de claude.ai y cargados a mano. Copilot: informes de uso de Microsoft 365, con unos dos días de retraso.</li>'+
+    '<li>ChatGPT: datos de la API de administración de OpenAI. Claude: ficheros exportados de claude.ai y cargados a mano. Copilot: '+(D.copilot&&(D.copilot.personas||[]).length?'informes de uso de Microsoft 365, con unos dos días de retraso':'número de licencias o lista de usuarios cargados a mano, sin datos de uso')+'.</li>'+
     '<li>Generado el '+fmtReloj(hoy)+' desde el panel de '+esc(D.servidor||"")+'.</li></ul></section>';
 }
 function infAbrir(){
@@ -2048,6 +2061,7 @@ function infAbrir(){
   $("inf-papel").innerHTML=infGenerar();
   var d=D.departamentos||{},hay=d.mapa&&Object.keys(d.mapa).length;
   $("inf-dep").hidden=!ADMIN.admin;$("inf-dep-borrar").hidden=!ADMIN.admin||!hay;
+  $("inf-cop-borrar").hidden=!ADMIN.admin||!((D.copilot_manual||{}).personas||[]).length;
   $("inf-dep-txt").textContent=hay?"Departamentos: "+Object.keys(d.mapa).length+" personas ("+(d.nombre||"CSV")+")":"Sin fichero de departamentos";$("inf-msg").textContent="";
   infAbrir.titulo=infAbrir.titulo||document.title;document.title="Informe de uso de IA · SGP";
   $("informe").hidden=false;document.documentElement.classList.add("con-informe");$("informe").scrollTop=0;
@@ -2069,6 +2083,11 @@ $("inf-dep-fichero").addEventListener("change",function(e){
   l.onload=function(){infEnviar("api/departamentos/subir",{csv:String(l.result),nombre:f.name})};l.readAsText(f);e.target.value="";
 });
 $("inf-dep-borrar").addEventListener("click",function(){infEnviar("api/departamentos/borrar",{})});
+$("inf-cop-fichero").addEventListener("change",function(e){
+  var f=e.target.files[0];if(!f)return;var l=new FileReader();
+  l.onload=function(){infEnviar("api/copilot/subir",{csv:String(l.result),nombre:f.name})};l.readAsText(f);e.target.value="";
+});
+$("inf-cop-borrar").addEventListener("click",function(){infEnviar("api/copilot/borrar",{})});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!$("informe").hidden&&!$("dlg-admin").open)infCerrar()});
 
 /* -------------------------------------------------------------- eventos */

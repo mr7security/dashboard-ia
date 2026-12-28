@@ -65,6 +65,7 @@ ARCHIVO_LIMITES = DATA / "limites.json"
 ARCHIVO_COPILOT = DATA / "copilot.json"
 ARCHIVO_CLAUDE = DATA / "claude.json"
 ARCHIVO_DEPARTAMENTOS = DATA / "departamentos.json"
+ARCHIVO_COPILOT_MANUAL = DATA / "copilot_manual.json"
 MAX_SUBIDA = 8 * 1024 * 1024
 HORAS_SESION_ADMIN = 8
 GRAPH = "https://graph.microsoft.com"
@@ -97,6 +98,8 @@ CONFIG_POR_DEFECTO = {
     "precio_credito": 0,
     # Precio mensual de una licencia de Microsoft 365 Copilot, en la moneda del panel.
     "precio_copilot": 0,
+    # Número de licencias de Copilot, para el informe mientras no esté conectado por Microsoft Graph.
+    "copilot_licencias": 0,
     # Precio mensual de cada tipo de asiento de Claude (plan Team), en la moneda del panel.
     "precio_claude": {"standard": 0, "premium": 0},
     "dias_activo": 7,        # activo = con uso en los últimos N días
@@ -520,6 +523,7 @@ def publico(cfg):
             "precio_credito": a_numero(cfg.get("precio_credito")),
             "dias_laborables_mes": int(a_numero(cfg.get("dias_laborables_mes"), 21) or 21),
             "precio_copilot": a_numero(cfg.get("precio_copilot")),
+            "copilot_licencias": a_entero(cfg.get("copilot_licencias")),
             "precio_claude": cfg.get("precio_claude", {}),
             "dias_activo": int(cfg.get("dias_activo", 7)), "dias_reasignar": int(cfg.get("dias_reasignar", 30))}
 
@@ -1017,6 +1021,36 @@ def departamentos_importar(texto, nombre):
         len(mapa), len(set(mapa.values())))}
 
 
+def copilot_manual_importar(texto, nombre):
+    """Lista de personas con licencia de Copilot, cargada a mano mientras no hay conexión con Microsoft."""
+    cabecera, filas = columnas_csv(texto)
+    c_email = (columna(cabecera, "principal") or columna(cabecera, "email") or columna(cabecera, "correo")
+               or columna(cabecera, "mail"))
+    if not c_email:
+        return {"ok": False, "mensaje": "El CSV necesita una columna con el correo de cada persona. "
+                                       "Columnas encontradas: " + (", ".join(cabecera) or "ninguna")}
+    c_nombre = (columna(cabecera, "display") or columna(cabecera, "nombre") or columna(cabecera, "usuario")
+                or columna(cabecera, "name", sin=("principal",)))
+    personas, vistos = [], set()
+    for f in filas:
+        email = f.get(c_email, "").strip().lower()
+        if "@" in email and email not in vistos:
+            vistos.add(email)
+            personas.append({"email": email, "nombre": (f.get(c_nombre, "") if c_nombre else "") or email.split("@")[0]})
+    if not personas:
+        return {"ok": False, "mensaje": "No hay ninguna fila con un correo."}
+    escribir_json(ARCHIVO_COPILOT_MANUAL, {"subido": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                           "nombre": nombre, "personas": personas})
+    return {"ok": True, "filas": len(personas), "mensaje": "Usuarios de Copilot cargados: %d personas." % len(personas)}
+
+
+def tabla_copilot_manual():
+    d = leer_json(ARCHIVO_COPILOT_MANUAL, {})
+    if not isinstance(d, dict) or not isinstance(d.get("personas"), list):
+        return {"subido": None, "nombre": "", "personas": []}
+    return {"subido": d.get("subido"), "nombre": d.get("nombre", ""), "personas": d["personas"]}
+
+
 def tabla_departamentos():
     d = leer_json(ARCHIVO_DEPARTAMENTOS, {})
     if not isinstance(d, dict) or not isinstance(d.get("mapa"), dict):
@@ -1199,6 +1233,7 @@ def leer_real(cfg):
             tablas["limites"] = {"estado": "error", "mensaje": repr(e), "personas": [], "historial": []}
     tablas["claude"] = tabla_claude(leer_json(ARCHIVO_CLAUDE, {}), cfg, clave_admin())
     tablas["departamentos"] = tabla_departamentos()
+    tablas["copilot_manual"] = tabla_copilot_manual()
     try:
         tablas["copilot"] = leer_copilot(cfg)
     except Exception as e:  # el apartado de Copilot no debe tumbar el de ChatGPT
@@ -1447,6 +1482,7 @@ class Estado:
             self.datos["claude"] = tabla_claude(leer_json(ARCHIVO_CLAUDE, {}), self.cfg,
                                                 clave_admin())
             self.datos["departamentos"] = tabla_departamentos()
+            self.datos["copilot_manual"] = tabla_copilot_manual()
             self.publicar()
 
     def bucle(self):
@@ -1548,7 +1584,8 @@ def crear_manejador(estado):
         def do_POST(self):
             ruta = urllib.parse.urlparse(self.path).path
             if ruta not in ("/api/admin/entrar", "/api/admin/salir", "/api/claude/subir", "/api/claude/borrar",
-                            "/api/departamentos/subir", "/api/departamentos/borrar"):
+                            "/api/departamentos/subir", "/api/departamentos/borrar",
+                            "/api/copilot/subir", "/api/copilot/borrar"):
                 return self.responder(404, b"No encontrado", "text/plain; charset=utf-8")
 
             def json_(codigo, objeto, extra=None):
@@ -1618,6 +1655,14 @@ def crear_manejador(estado):
             try:
                 if ruta == "/api/departamentos/subir":
                     res = departamentos_importar(str(cuerpo.get("csv", "")), str(cuerpo.get("nombre", ""))[:120])
+                elif ruta == "/api/copilot/subir":
+                    res = copilot_manual_importar(str(cuerpo.get("csv", "")), str(cuerpo.get("nombre", ""))[:120])
+                elif ruta == "/api/copilot/borrar":
+                    try:
+                        ARCHIVO_COPILOT_MANUAL.unlink()
+                    except FileNotFoundError:
+                        pass
+                    res = {"ok": True, "mensaje": "Lista de Copilot borrada."}
                 elif ruta == "/api/departamentos/borrar":
                     try:
                         ARCHIVO_DEPARTAMENTOS.unlink()
