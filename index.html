@@ -1647,6 +1647,7 @@ document.addEventListener("change",function(e){if(e.target.id==="c-estado"){CP.e
    ===================================================================== */
 var CL={inf:null,buscar:"",estado:""};
 var CL_PROD=[["code","Claude Code","Programar con Claude desde el terminal, el editor o la web.","var(--verde)"],
+  ["unified","Chat y Cowork","Conversaciones y tareas largas en claude.ai y sus aplicaciones, que Anthropic factura juntas.","var(--oro2)"],
   ["cowork","Cowork","Tareas largas que Claude hace por su cuenta: informes, análisis, documentos.","var(--lila)"],
   ["office","Office Agents","Claude dentro de Excel, Word, PowerPoint y Outlook.","var(--azul)"],
   ["design","Claude Design","Maquetas, pantallas y piezas visuales.","var(--rosa)"],
@@ -1698,6 +1699,8 @@ function clInformes(){
 function clAvisos(k){
   var C=D.claude,h="";
   if(!C.miembros)h+='<div class="fuente"><span class="punto aviso"></span><div><b>Falta la lista de miembros</b><br>Sin ella no se sabe cuántos asientos hay ni quién no lo usa. Súbela en la pestaña Informes.</div></div>';
+  var I9=C.informes.length?C.informes[CL.inf!=null&&CL.inf<C.informes.length?CL.inf:C.informes.length-1]:null;
+  if(I9&&I9.facturado)h+='<div class="fuente"><span class="punto error"></span><div><b>Este informe solo trae el uso facturado aparte</b><br>Es la variante «billed only» de claude.ai: incluye únicamente a quien superó lo incluido en su asiento. Las personas que usan Claude dentro de su cuota no aparecen, así que las cifras de «con uso» y «sin uso» no son reales. Para verlo todo, exporta el informe de gasto completo.</div></div>';
   if(!C.informes.length)h+='<div class="fuente"><span class="punto aviso"></span><div><b>Falta un informe de gasto</b><br>Se ve quién tiene asiento, pero no el uso. Sube un informe en la pestaña Informes.</div></div>';
   return h;
 }
@@ -1982,6 +1985,7 @@ function infSeccionClaude(R){
   if(pers.length)h+='<h3>Usuarios por departamento</h3>'+infTablaDpto(infPorDpto(pers,["req","neto"]),[["Peticiones","req",function(v){return num(v||0)}]].concat(k.hayGasto?[["Gasto extra","neto",function(v){return v==null?"—":dinero(v,2)}]]:[]),k.costeMes);
   if(k.mods.length)h+='<h3>Modelos que se usan</h3>'+infTabla([["Modelo"],["Familia"],["Personas",1],["Peticiones",1],["% de los tokens",1]],k.mods.slice().sort(function(a,b){return b.tt-a.tt}).map(function(m){return[esc(m.nombre),esc(m.familia),num(m.npers),num(m.req),pct1(m.tt,k.T.tt)]}));
   if(k.prods.length)h+='<h3>Para qué se usa</h3>'+infTabla([["Producto"],["Personas",1],["Peticiones",1],["% de las peticiones",1]],k.prods.slice().sort(function(a,b){return b.req-a.req}).map(function(p){return[esc(p.nombre),num(p.npers),num(p.req),pct1(p.req,k.T.req)]}));
+  if(k.I&&k.I.facturado)h='<p class="inf-vacio">El informe de gasto cargado es la variante «billed only», que solo incluye el uso facturado aparte. Las cifras de uso de esta sección están incompletas.</p>'+h;
   return '<p class="inf-per">'+(k.I?"Uso del "+fechaLarga(k.I.desde)+" al "+fechaLarga(k.I.hasta)+" (informe de gasto de claude.ai)":"Sin informe de gasto cargado")+(C.miembros?" · miembros a "+fechaLarga(C.miembros.subido):"")+'</p>'+h;
 }
 function infSeccionCopilot(R){
