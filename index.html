@@ -123,8 +123,8 @@ html.con-informe{overflow:hidden}
   #informe{position:static;overflow:visible;background:#fff;padding:0}
   .inf-barra{display:none}
   #inf-papel{max-width:none;margin:0;padding:0;box-shadow:none;font-size:11.5px}
-  .inf-salto{break-before:page}
-  #inf-papel h2,#inf-papel h3{break-after:avoid}
+  .inf-bloque,.inf-datos,#inf-papel section:last-child{break-inside:avoid}
+  #inf-papel h2,#inf-papel h3,.inf-per{break-after:avoid}
   .inf-datos{gap:7px}.inf-datos b{font-size:14px}.inf-t{font-size:10.5px}
   .inf-t,.inf-datos b{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
@@ -1923,14 +1923,15 @@ document.addEventListener("input",function(e){if(e.target.id==="l-buscar"){CL.bu
    ===================================================================== */
 function infDpto(email){
   var m=D.departamentos&&D.departamentos.mapa;
-  if(m&&Object.keys(m).length)return m[email]||"Sin departamento";
-  /* sin fichero de departamentos se usan los grupos de ChatGPT */
+  if(m&&m[email])return m[email];
+  /* quien no está en el fichero de departamentos toma su grupo de ChatGPT */
   var g=infDpto.grupos;if(!g){g=infDpto.grupos={};((D.grupos&&D.grupos.grupos)||[]).forEach(function(x){(x.miembros||[]).forEach(function(e){if(!g[e])g[e]=x.nombre})})}
   return g[email]||"Sin departamento";
 }
 function infOrigenDpto(){
   var d=D.departamentos;
-  if(d&&d.mapa&&Object.keys(d.mapa).length)return "Departamentos según el fichero «"+esc(d.nombre||"departamentos.csv")+"», cargado el "+fechaLarga(d.subido)+".";
+  var grupos=D.grupos&&D.grupos.estado==="ok"&&D.grupos.grupos.length;
+  if(d&&d.mapa&&Object.keys(d.mapa).length)return "Departamentos según el fichero «"+esc(d.nombre||"departamentos.csv")+"», cargado el "+fechaLarga(d.subido)+" ("+num(Object.keys(d.mapa).length)+" personas)."+(grupos?" Para quien no figura en él se usa su grupo de ChatGPT.":"");
   if(D.grupos&&D.grupos.estado==="ok"&&D.grupos.grupos.length)return "No se ha cargado un fichero de departamentos: se usan los grupos de ChatGPT como departamento. Quien está en varios grupos cuenta en el primero por orden alfabético.";
   return "No se ha cargado un fichero de departamentos, así que todas las personas figuran como «Sin departamento».";
 }
@@ -1945,6 +1946,7 @@ function infTabla(cab,filas,pie){
     filas.map(function(f){return '<tr>'+f.map(function(v,i){return '<td'+(cab[i][1]?' class="n"':"")+'>'+v+'</td>'}).join("")+'</tr>'}).join("")+'</tbody>'+
     (pie?'<tfoot><tr>'+pie.map(function(v,i){return '<td'+(cab[i][1]?' class="n"':"")+'>'+v+'</td>'}).join("")+'</tr></tfoot>':"")+'</table>';
 }
+function infBloque(titulo,cuerpo){return '<div class="inf-bloque"><h3>'+titulo+'</h3>'+cuerpo+'</div>'}
 function infDatos(lista){return '<div class="inf-datos">'+lista.filter(Boolean).map(function(d){return '<div><span>'+d[0]+'</span><b'+(String(d[1]).replace(/<[^>]*>/g,"").length>16?' class="largo"':"")+'>'+d[1]+'</b>'+(d[2]?'<small>'+d[2]+'</small>':"")+'</div>'}).join("")+'</div>'}
 function infUso(n,t){return num(n)+' <span class="inf-s">('+pct(n,t)+' %)</span>'}
 function infTablaDpto(filas,extra,total){
@@ -1964,13 +1966,14 @@ function infSeccionGPT(R){
     k.T.g!=null?["Consumo de uso",dinero(k.T.g,2),"en el periodo, aparte de las licencias"]:null,
     c.comp?["Compromiso anual",dinero(c.comp),c.empezado?"previsión de cierre: "+dinero(c.prev):"empieza el "+fechaLarga(c.ini)]:null]);
   var pers=k.miembros.map(function(p){var q=k.per[p.i]||{};return{email:p.email,uso:p.estado==="activo",coste:precioDe(p),m:q.m||0,g:q.g==null?null:q.g}});
-  h+='<h3>Usuarios por departamento</h3>'+infTablaDpto(infPorDpto(pers,["m","g"]),[["Mensajes","m",function(v){return num(v||0)}]].concat(k.T.g!=null?[["Consumo de uso","g",function(v){return v==null?"—":dinero(v,2)}]]:[]),k.costeMes);
+  h+=infBloque("Usuarios por departamento",infTablaDpto(infPorDpto(pers,["m","g"]),[["Mensajes","m",function(v){return num(v||0)}]].concat(k.T.g!=null?[["Consumo de uso","g",function(v){return v==null?"—":dinero(v,2)}]]:[]),k.costeMes));
   if(k.mod.length){var tt=k.mod.reduce(function(a,m){return a+m.tt},0),top=k.mod.slice(0,8),resto=k.mod.slice(8);
     var filas=top.map(function(m){return[esc(m.nombre),num(m.n),compacto(m.tt),pct1(m.tt,tt)].concat(k.modG?[m.g==null?"—":dinero(m.g,2)]:[])});
     if(resto.length)filas.push(["Otros "+resto.length+" modelos","—",compacto(resto.reduce(function(a,m){return a+m.tt},0)),pct1(resto.reduce(function(a,m){return a+m.tt},0),tt)].concat(k.modG?[dinero(resto.reduce(function(a,m){return a+(m.g||0)},0),2)]:[]));
-    h+='<h3>Modelos que se usan</h3>'+infTabla([["Modelo"],["Personas",1],["Tokens",1],["% del uso",1]].concat(k.modG?[["Consumo",1]]:[]),filas)}
-  if(k.prod.length){var tm=k.prod.reduce(function(a,p){return a+p.m},0);
-    h+='<h3>Para qué se usa</h3>'+infTabla([["Producto"],["Personas",1],["Mensajes",1],["% de los mensajes",1]],k.prod.map(function(p){return[esc(p.nombre),num(p.n),num(p.m),pct1(p.m,tm)]}))}
+    h+=infBloque("Modelos que se usan",infTabla([["Modelo"],["Personas",1],["Tokens",1],["% del uso",1]].concat(k.modG?[["Consumo",1]]:[]),filas))}
+  var prods=k.prod.filter(function(p){return p.m>0});
+  if(prods.length){var tm=prods.reduce(function(a,p){return a+p.m},0);
+    h+=infBloque("Para qué se usa",infTabla([["Producto"],["Personas",1],["Mensajes",1],["% de los mensajes",1]],prods.map(function(p){return[esc(p.nombre),num(p.n),num(p.m),pct1(p.m,tm)]})))}
   return '<p class="inf-per">Uso del '+fechaLarga(F.desde)+' al '+fechaLarga(F.hasta)+' · licencias a día de hoy</p>'+h;
 }
 function infSeccionClaude(R){
@@ -1982,9 +1985,12 @@ function infSeccionClaude(R){
     ["Coste por puesto",tipos||"—",k.costeMes?"al mes":"precio sin configurar en el panel"],k.costeMes?["Asientos al mes",dinero(k.costeMes),dinero(k.costeMes*12)+" al año"]:null,
     k.hayGasto?["Gasto extra",dinero(k.T.neto,2),"uso facturado aparte de los asientos"]:null,k.I?["Peticiones",num(k.T.req),"en "+k.dias+" días"]:null]);
   var pers=k.miembros.map(function(p){return{email:p.email,uso:p.estado==="activo",coste:p.precio,req:p.req,neto:p.neto}});
-  if(pers.length)h+='<h3>Usuarios por departamento</h3>'+infTablaDpto(infPorDpto(pers,["req","neto"]),[["Peticiones","req",function(v){return num(v||0)}]].concat(k.hayGasto?[["Gasto extra","neto",function(v){return v==null?"—":dinero(v,2)}]]:[]),k.costeMes);
-  if(k.mods.length)h+='<h3>Modelos que se usan</h3>'+infTabla([["Modelo"],["Familia"],["Personas",1],["Peticiones",1],["% de los tokens",1]],k.mods.slice().sort(function(a,b){return b.tt-a.tt}).map(function(m){return[esc(m.nombre),esc(m.familia),num(m.npers),num(m.req),pct1(m.tt,k.T.tt)]}));
-  if(k.prods.length)h+='<h3>Para qué se usa</h3>'+infTabla([["Producto"],["Personas",1],["Peticiones",1],["% de las peticiones",1]],k.prods.slice().sort(function(a,b){return b.req-a.req}).map(function(p){return[esc(p.nombre),num(p.npers),num(p.req),pct1(p.req,k.T.req)]}));
+  if(pers.length)h+=infBloque("Usuarios por departamento",infTablaDpto(infPorDpto(pers,["req","neto"]),[["Peticiones","req",function(v){return num(v||0)}]].concat(k.hayGasto?[["Gasto extra","neto",function(v){return v==null?"—":dinero(v,2)}]]:[]),k.costeMes));
+  if(k.mods.length){var ms=k.mods.slice().sort(function(a,b){return b.tt-a.tt}),mt=ms.slice(0,8),mr=ms.slice(8);
+    var fm=mt.map(function(m){return[esc(m.nombre),esc(m.familia),num(m.npers),num(m.req),pct1(m.tt,k.T.tt)]});
+    if(mr.length)fm.push(["Otros "+mr.length+" modelos","—","—",num(mr.reduce(function(a,m){return a+m.req},0)),pct1(mr.reduce(function(a,m){return a+m.tt},0),k.T.tt)]);
+    h+=infBloque("Modelos que se usan",infTabla([["Modelo"],["Familia"],["Personas",1],["Peticiones",1],["% de los tokens",1]],fm))}
+  if(k.prods.length)h+=infBloque("Para qué se usa",infTabla([["Producto"],["Personas",1],["Peticiones",1],["% de las peticiones",1]],k.prods.slice().sort(function(a,b){return b.req-a.req}).map(function(p){return[esc(p.nombre),num(p.npers),num(p.req),pct1(p.req,k.T.req)]})));
   if(k.I&&k.I.facturado)h='<p class="inf-vacio">El informe de gasto cargado es la variante «billed only», que solo incluye el uso facturado aparte. Las cifras de uso de esta sección están incompletas.</p>'+h;
   return '<p class="inf-per">'+(k.I?"Uso del "+fechaLarga(k.I.desde)+" al "+fechaLarga(k.I.hasta)+" (informe de gasto de claude.ai)":"Sin informe de gasto cargado")+(C.miembros?" · miembros a "+fechaLarga(C.miembros.subido):"")+'</p>'+h;
 }
@@ -1995,10 +2001,10 @@ function infSeccionCopilot(R){
   R.copilot={n:t,uso:k.est.activo,mes:k.costeMes,extra:null,emails:C.anonimo?[]:k.P.map(function(p){return p.email})};
   var h=infDatos([["Usuarios con licencia",num(t)],["En uso",num(k.est.activo),pct(k.est.activo,t)+" % · últimos "+k.da+" días"],["Paradas",num(k.est.parado),"más de "+k.da+" días sin uso"],["Sin estrenar",num(k.est.sin_uso),"nunca lo han usado"],
     ["Coste por puesto",k.precio?dinero(k.precio,2):"—","al mes"],k.precio?["Licencias al mes",dinero(k.costeMes),dinero(k.costeMes*12)+" al año"]:null]);
-  if(!C.anonimo)h+='<h3>Usuarios por departamento</h3>'+infTablaDpto(infPorDpto(k.P.map(function(p){return{email:p.email,uso:p.estado==="activo",coste:k.precio}})),[],k.costeMes);
+  if(!C.anonimo)h+=infBloque("Usuarios por departamento",infTablaDpto(infPorDpto(k.P.map(function(p){return{email:p.email,uso:p.estado==="activo",coste:k.precio}})),[],k.costeMes));
   else h+='<p class="inf-vacio">Microsoft entrega los nombres ocultos, así que no se puede repartir por departamento.</p>';
   var apps=k.apps.filter(function(a){return a.total}).sort(function(a,b){return b.per-a.per});
-  if(apps.length)h+='<h3>Dónde se usa</h3>'+infTabla([["Aplicación"],["Personas (30 días)",1],["% de las licencias",1],["Alguna vez",1]],apps.map(function(a){return[esc(a.nombre),num(a.per),pct(a.per,t)+" %",num(a.total)]}));
+  if(apps.length)h+=infBloque("Dónde se usa",infTabla([["Aplicación"],["Personas (30 días)",1],["% de las licencias",1],["Alguna vez",1]],apps.map(function(a){return[esc(a.nombre),num(a.per),pct(a.per,t)+" %",num(a.total)]})));
   h+='<p class="inf-nota">Microsoft no informa de qué modelo responde en Copilot ni de mensajes o consumo: solo de la última fecha de uso de cada persona en cada aplicación.</p>';
   return '<p class="inf-per">Situación según el informe de Microsoft del '+fechaLarga(k.ref)+'</p>'+h;
 }
@@ -2007,21 +2013,22 @@ function infGenerar(){
   var emp=F.empresa,Kprev=K;F.empresa="";infDpto.grupos=null;K=calcular();
   var R={},sg,sc,sp;
   try{sg=infSeccionGPT(R);sc=infSeccionClaude(R);sp=infSeccionCopilot(R)}finally{F.empresa=emp;K=Kprev}
-  var filas=[["ChatGPT Enterprise",R.gpt],["Claude Team",R.claude],["Microsoft 365 Copilot",R.copilot]].filter(function(x){return x[1]});
+  var todas=[["ChatGPT Enterprise",R.gpt],["Claude Team",R.claude],["Microsoft 365 Copilot",R.copilot]],filas=todas.filter(function(x){return x[1]}),faltan=todas.filter(function(x){return !x[1]});
   var T={n:0,uso:0,mes:0},todos={};
   filas.forEach(function(x){var r=x[1];T.n+=r.n;T.uso+=r.uso;T.mes+=r.mes;r.emails.forEach(function(e){todos[e]=(todos[e]||0)+1})});
   var distintas=Object.keys(todos).length,varias=Object.keys(todos).filter(function(e){return todos[e]>1}).length;
   var resumen=infTabla([["Herramienta"],["Usuarios",1],["En uso",1],["Coste medio por puesto",1],["Licencias al mes",1],["Licencias al año",1],["Uso aparte (periodo)",1]],
-    filas.map(function(x){var r=x[1];return[x[0],num(r.n),infUso(r.uso,r.n),r.mes&&r.n?dinero(r.mes/r.n,2):"—",r.mes?dinero(r.mes):"—",r.mes?dinero(r.mes*12):"—",r.extra==null?"—":dinero(r.extra,2)]}),
+    filas.map(function(x){var r=x[1];return[x[0],num(r.n),infUso(r.uso,r.n),r.mes&&r.n?dinero(r.mes/r.n,2):"—",r.mes?dinero(r.mes):"—",r.mes?dinero(r.mes*12):"—",r.extra==null?"—":dinero(r.extra,2)]})
+      .concat(faltan.map(function(x){return[x[0]+' <span class="inf-s">(sin datos en el panel)</span>',"—","—","—","—","—","—"]})),
     ["Total",num(T.n),infUso(T.uso,T.n),"",dinero(T.mes),dinero(T.mes*12),""]);
   var logo=document.querySelector(".logo.claro"),hoy=new Date();
   return '<header class="inf-cab">'+(logo?'<img alt="SGP" src="'+logo.src+'">':"")+'<div><h1>Informe de uso de inteligencia artificial</h1><p>'+esc(D.organizacion||"")+(D.organizacion?" · ":"")+'Informe a gerencia · '+fmtReloj(hoy).split(",").slice(0,2).join(",")+'</p></div></header>'+
     (D.demo?'<p class="inf-demo">Datos simulados: este informe no refleja el uso real.</p>':"")+
-    '<section><h2>1. Resumen</h2>'+infDatos([["Licencias en total",num(T.n),"sumando las tres herramientas"],["Personas distintas",num(distintas),"con al menos una licencia"],["Con más de una herramienta",num(varias),distintas?pct(varias,distintas)+" % de las personas":""],["Coste de licencias",dinero(T.mes),"al mes · "+dinero(T.mes*12)+" al año"]])+resumen+
+    '<section><h2>1. Resumen</h2>'+infDatos([["Licencias en total",num(T.n),faltan.length?"sumando "+filas.map(function(x){return x[0].split(" ")[0]}).join(" y "):"sumando las tres herramientas"],["Personas distintas",num(distintas),"con al menos una licencia"],["Con más de una herramienta",num(varias),distintas?pct(varias,distintas)+" % de las personas":""],["Coste de licencias",dinero(T.mes),"al mes · "+dinero(T.mes*12)+" al año"]])+resumen+
     '<p class="inf-nota">«En uso» significa con actividad en los últimos '+D.cfg.dias_activo+' días en ChatGPT y Copilot, y con uso dentro del periodo del informe de gasto en Claude. El coste por puesto es el precio mensual de cada licencia configurado en el panel.</p></section>'+
-    '<section class="inf-salto"><h2>2. ChatGPT Enterprise</h2>'+sg+'</section>'+
-    '<section class="inf-salto"><h2>3. Claude Team</h2>'+sc+'</section>'+
-    '<section class="inf-salto"><h2>4. Microsoft 365 Copilot</h2>'+sp+'</section>'+
+    '<section><h2>2. ChatGPT Enterprise</h2>'+sg+'</section>'+
+    '<section><h2>3. Claude Team</h2>'+sc+'</section>'+
+    '<section><h2>4. Microsoft 365 Copilot</h2>'+sp+'</section>'+
     '<section><h2>5. Notas</h2><ul class="inf-notas"><li>'+infOrigenDpto()+'</li><li>Importes en '+esc(D.cfg.moneda||"USD")+', sin impuestos. Los importes que los proveedores dan en dólares se convierten al cambio configurado en el panel ('+String(D.cfg.usd_a_moneda||1).replace(".",",")+').</li>'+
     '<li>ChatGPT: datos de la API de administración de OpenAI. Claude: ficheros exportados de claude.ai y cargados a mano. Copilot: informes de uso de Microsoft 365, con unos dos días de retraso.</li>'+
     '<li>Generado el '+fmtReloj(hoy)+' desde el panel de '+esc(D.servidor||"")+'.</li></ul></section>';
@@ -2032,9 +2039,10 @@ function infAbrir(){
   var d=D.departamentos||{},hay=d.mapa&&Object.keys(d.mapa).length;
   $("inf-dep").hidden=!ADMIN.admin;$("inf-dep-borrar").hidden=!ADMIN.admin||!hay;
   $("inf-dep-txt").textContent=hay?"Departamentos: "+Object.keys(d.mapa).length+" personas ("+(d.nombre||"CSV")+")":"Sin fichero de departamentos";$("inf-msg").textContent="";
+  infAbrir.titulo=infAbrir.titulo||document.title;document.title="Informe de uso de IA · SGP";
   $("informe").hidden=false;document.documentElement.classList.add("con-informe");$("informe").scrollTop=0;
 }
-function infCerrar(){$("informe").hidden=true;document.documentElement.classList.remove("con-informe")}
+function infCerrar(){if(infAbrir.titulo){document.title=infAbrir.titulo;infAbrir.titulo=null}$("informe").hidden=true;document.documentElement.classList.remove("con-informe")}
 function infEnviar(ruta,cuerpo){
   var m=$("inf-msg");m.style.color="";m.textContent="Enviando…";
   fetch(ruta,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cuerpo)}).then(function(r){return r.json()}).then(function(j){
