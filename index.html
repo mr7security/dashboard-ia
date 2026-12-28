@@ -1960,7 +1960,7 @@ function infSeccionGPT(R){
   var k=K,t=k.miembros.length,c=contrato(),da=D.cfg.dias_activo,precios={};
   k.miembros.forEach(function(p){var pr=precioDe(p);precios[pr]=(precios[pr]||0)+1});
   var txtPrecio=Object.keys(precios).map(function(p){return dinero(+p,2)}).join(" / ");
-  R.gpt={n:t,uso:k.est.activo,mes:k.costeMes,extra:k.T.g,emails:k.miembros.map(function(p){return p.email})};
+  R.gpt={n:t,uso:k.est.activo,mes:k.costeMes,extra:k.T.g,dias:k.n,comp:c.comp||0,emails:k.miembros.map(function(p){return p.email})};
   var h=infDatos([["Usuarios con licencia",num(t)],["En uso",num(k.est.activo),pct(k.est.activo,t)+" % · últimos "+da+" días"],["Paradas",num(k.est.parado),"más de "+da+" días sin uso"],["Sin estrenar",num(k.est.sin_uso),"nunca lo han usado"],
     ["Coste por puesto",txtPrecio,"al mes"],["Licencias al mes",dinero(k.costeMes),dinero(k.costeMes*12)+" al año"],
     k.T.g!=null?["Consumo de uso",dinero(k.T.g,2),"en el periodo, aparte de las licencias"]:null,
@@ -1980,7 +1980,7 @@ function infSeccionClaude(R){
   var C=D.claude;if(!C||C.estado!=="ok"||(!C.miembros&&!C.informes.length))return '<p class="inf-vacio">Todavía no se han cargado los ficheros de Claude (lista de miembros e informe de gasto).</p>';
   var k=clCalc(),t=k.miembros.length,con=k.miembros.filter(function(p){return p.estado==="activo"}).length,pr=D.cfg.precio_claude||{};
   var tipos=Object.keys(k.tipos).sort().map(function(a){var p=+pr[String(a).toLowerCase()]||0;return num(k.tipos[a])+" "+esc(a)+(p?" a "+dinero(p,2):"")}).join(" · ");
-  R.claude={n:t,uso:con,mes:k.costeMes,extra:k.T.neto,emails:k.miembros.map(function(p){return p.email})};
+  R.claude={n:t,uso:con,mes:k.costeMes,extra:k.T.neto,dias:k.dias,emails:k.miembros.map(function(p){return p.email})};
   var h=infDatos([["Usuarios con asiento",C.miembros?num(t):"—"],["Con uso",num(con),t?pct(con,t)+" % · en el periodo del informe":""],["Sin uso",C.miembros?num(k.sinUso.length):"—","en el periodo del informe"],
     ["Coste por puesto",tipos||"—",k.costeMes?"al mes":"precio sin configurar en el panel"],k.costeMes?["Asientos al mes",dinero(k.costeMes),dinero(k.costeMes*12)+" al año"]:null,
     k.hayGasto?["Gasto extra",dinero(k.T.neto,2),"uso facturado aparte de los asientos"]:null,k.I?["Peticiones",num(k.T.req),"en "+k.dias+" días"]:null]);
@@ -2021,6 +2021,16 @@ function infGenerar(){
     filas.map(function(x){var r=x[1];return[x[0],num(r.n),infUso(r.uso,r.n),r.mes&&r.n?dinero(r.mes/r.n,2):"—",r.mes?dinero(r.mes):"—",r.mes?dinero(r.mes*12):"—",r.extra==null?"—":dinero(r.extra,2)]})
       .concat(faltan.map(function(x){return[x[0]+' <span class="inf-s">(sin datos en el panel)</span>',"—","—","—","—","—","—"]})),
     ["Total",num(T.n),infUso(T.uso,T.n),"",dinero(T.mes),dinero(T.mes*12),""]);
+  /* coste global: licencias más el uso aparte, llevado a un mes medio (30,4 días) */
+  var G9={lic:0,uso:0},filasG=filas.map(function(x){var r=x[1],u=r.extra!=null&&r.dias?r.extra/r.dias*30.4:0;G9.lic+=r.mes;G9.uso+=u;
+    return[x[0],r.mes?dinero(r.mes):"—",r.extra!=null&&r.dias?dinero(u,2):"—",dinero(r.mes+u),dinero((r.mes+u)*12)]});
+  var totG=G9.lic+G9.uso,comp=R.gpt&&R.gpt.comp?R.gpt.comp/12:0,gptReal=R.gpt?R.gpt.mes+(R.gpt.extra!=null&&R.gpt.dias?R.gpt.extra/R.gpt.dias*30.4:0):0,totComp=comp>gptReal?totG-gptReal+comp:0;
+  var global='<section><h2>5. Coste global en IA</h2>'+infDatos([["Coste global al mes",dinero(totG),"licencias y uso de todas las herramientas"],["Coste global al año",dinero(totG*12),"al ritmo actual"],
+      ["Licencias",dinero(G9.lic),"al mes · "+pct(G9.lic,totG)+" % del total"],["Uso aparte",dinero(G9.uso,2),"al mes de media · "+pct(G9.uso,totG)+" % del total"]])+
+    '<div class="inf-bloque">'+infTabla([["Herramienta"],["Licencias al mes",1],["Uso aparte al mes",1],["Total al mes",1],["Total al año",1]],filasG,["Total",dinero(G9.lic),dinero(G9.uso,2),dinero(totG),dinero(totG*12)])+'</div>'+
+    '<p class="inf-nota">El uso aparte es lo que se factura además de las licencias (consumo en ChatGPT y gasto extra en Claude), llevado a un mes medio a partir del periodo de cada sección.'+
+    (totComp?' ChatGPT tiene un compromiso anual de '+dinero(R.gpt.comp)+' ('+dinero(comp)+' al mes), superior a su gasto real de '+dinero(gptReal)+' al mes. Como la diferencia se paga al cierre del contrato, <b>el coste global contando ese compromiso es de '+dinero(totComp)+' al mes ('+dinero(totComp*12)+' al año)</b>.':"")+
+    (faltan.length?' No incluye '+faltan.map(function(x){return x[0]}).join(" ni ")+', que no tiene datos en el panel.':"")+'</p></section>';
   var logo=document.querySelector(".logo.claro"),hoy=new Date();
   return '<header class="inf-cab">'+(logo?'<img alt="SGP" src="'+logo.src+'">':"")+'<div><h1>Informe de uso de inteligencia artificial</h1><p>'+esc(D.organizacion||"")+(D.organizacion?" · ":"")+'Informe a gerencia · '+fmtReloj(hoy).split(",").slice(0,2).join(",")+'</p></div></header>'+
     (D.demo?'<p class="inf-demo">Datos simulados: este informe no refleja el uso real.</p>':"")+
@@ -2029,7 +2039,7 @@ function infGenerar(){
     '<section><h2>2. ChatGPT Enterprise</h2>'+sg+'</section>'+
     '<section><h2>3. Claude Team</h2>'+sc+'</section>'+
     '<section><h2>4. Microsoft 365 Copilot</h2>'+sp+'</section>'+
-    '<section><h2>5. Notas</h2><ul class="inf-notas"><li>'+infOrigenDpto()+'</li><li>Importes en '+esc(D.cfg.moneda||"USD")+', sin impuestos. Los importes que los proveedores dan en dólares se convierten al cambio configurado en el panel ('+String(D.cfg.usd_a_moneda||1).replace(".",",")+').</li>'+
+    global+'<section><h2>6. Notas</h2><ul class="inf-notas"><li>'+infOrigenDpto()+'</li><li>Importes en '+esc(D.cfg.moneda||"USD")+', sin impuestos. Los importes que los proveedores dan en dólares se convierten al cambio configurado en el panel ('+String(D.cfg.usd_a_moneda||1).replace(".",",")+').</li>'+
     '<li>ChatGPT: datos de la API de administración de OpenAI. Claude: ficheros exportados de claude.ai y cargados a mano. Copilot: informes de uso de Microsoft 365, con unos dos días de retraso.</li>'+
     '<li>Generado el '+fmtReloj(hoy)+' desde el panel de '+esc(D.servidor||"")+'.</li></ul></section>';
 }
