@@ -87,6 +87,18 @@ pide esa contraseña y abre una sesión de 8 horas. El resto de personas ve el p
 esos botones. El precio de cada tipo de asiento va en
 `precio_claude` de `config.json`. Lo subido se guarda en `data/claude.json`.
 
+## Informe a gerencia
+
+El botón **Informe a gerencia** de la cabecera genera un documento para imprimir o
+guardar en PDF, con un resumen y una sección por herramienta (ChatGPT, Claude y
+Copilot): usuarios con licencia, cuántos la usan, coste por puesto, usuarios por
+departamento y modelos que se usan. Es siempre de toda la organización.
+
+El departamento de cada persona sale de un CSV con dos columnas, correo y departamento,
+que el administrador carga desde el propio informe (vale también la exportación de
+usuarios de Entra ID, que trae `userPrincipalName` y `department`). Se guarda en
+`data/departamentos.json`. Sin ese fichero se usan los grupos de ChatGPT.
+
 ## Configuración (`config.json`)
 
 - `puerto`, `escucha`: dónde escucha el servidor (por defecto `0.0.0.0:8091`).

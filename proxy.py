@@ -64,6 +64,7 @@ ARCHIVO_RELLENO = DATA / "relleno.json"
 ARCHIVO_LIMITES = DATA / "limites.json"
 ARCHIVO_COPILOT = DATA / "copilot.json"
 ARCHIVO_CLAUDE = DATA / "claude.json"
+ARCHIVO_DEPARTAMENTOS = DATA / "departamentos.json"
 MAX_SUBIDA = 8 * 1024 * 1024
 HORAS_SESION_ADMIN = 8
 GRAPH = "https://graph.microsoft.com"
@@ -988,6 +989,37 @@ def claude_importar(texto, nombre, desde, hasta):
                 desde, hasta, len(datos), len(set(d[0] for d in datos)))}
 
 
+def departamentos_importar(texto, nombre):
+    """Guarda la relación correo -> departamento para el informe a gerencia.
+    Vale un CSV propio (correo;departamento) o la exportación de usuarios de Entra ID."""
+    cabecera, filas = columnas_csv(texto)
+    c_email = (columna(cabecera, "principal") or columna(cabecera, "email") or columna(cabecera, "correo")
+               or columna(cabecera, "mail"))
+    c_dep = (columna(cabecera, "depart") or columna(cabecera, "dpto") or columna(cabecera, "area")
+             or columna(cabecera, "unidad"))
+    if not c_email or not c_dep:
+        return {"ok": False, "mensaje": "El CSV necesita una columna con el correo y otra con el departamento. "
+                                       "Columnas encontradas: " + (", ".join(cabecera) or "ninguna")}
+    mapa = {}
+    for f in filas:
+        email, dep = f.get(c_email, "").strip().lower(), " ".join(f.get(c_dep, "").split())
+        if "@" in email and dep:
+            mapa[email] = dep[:80]
+    if not mapa:
+        return {"ok": False, "mensaje": "No hay ninguna fila con correo y departamento."}
+    escribir_json(ARCHIVO_DEPARTAMENTOS, {"subido": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                          "nombre": nombre, "mapa": mapa})
+    return {"ok": True, "filas": len(mapa), "mensaje": "Departamentos cargados: %d personas en %d departamentos." % (
+        len(mapa), len(set(mapa.values())))}
+
+
+def tabla_departamentos():
+    d = leer_json(ARCHIVO_DEPARTAMENTOS, {})
+    if not isinstance(d, dict) or not isinstance(d.get("mapa"), dict):
+        return {"subido": None, "nombre": "", "mapa": {}}
+    return {"subido": d.get("subido"), "nombre": d.get("nombre", ""), "mapa": d["mapa"]}
+
+
 def claude_borrar(ident):
     almacen = leer_json(ARCHIVO_CLAUDE, {})
     if not isinstance(almacen, dict):
@@ -1161,6 +1193,7 @@ def leer_real(cfg):
         except Exception as e:  # la pestaña de límites no debe tumbar el resto del panel
             tablas["limites"] = {"estado": "error", "mensaje": repr(e), "personas": [], "historial": []}
     tablas["claude"] = tabla_claude(leer_json(ARCHIVO_CLAUDE, {}), cfg, clave_admin())
+    tablas["departamentos"] = tabla_departamentos()
     try:
         tablas["copilot"] = leer_copilot(cfg)
     except Exception as e:  # el apartado de Copilot no debe tumbar el de ChatGPT
@@ -1321,6 +1354,9 @@ def datos_demo(cfg):
         {"nombre": "Pruebas", "descripcion": "Grupo vacío", "miembros": []}]}
     tablas["copilot"] = copilot_demo(usuarios, tablas_cfg)
     tablas["claude"] = claude_demo(usuarios, tablas_cfg)
+    nombres = ["Dirección", "Comercial", "Administración", "Diseño", "Informática", "Logística"]
+    tablas["departamentos"] = {"subido": hoy_utc().isoformat() + "T09:00:00+01:00", "nombre": "departamentos.csv",
+                               "mapa": {u["email"]: nombres[(n * 7) % 6] for n, u in enumerate(usuarios) if n % 9 != 8}}
     actual = resumen_puestos(tablas, int(cfg.get("dias_activo", 7)))
     historico = [{"fecha": (date.today() - timedelta(days=d)).isoformat(),
                   "total": actual["total"] - d // 14, "activos": max(0, actual["activos"] - d // 10),
@@ -1405,6 +1441,7 @@ class Estado:
                 return
             self.datos["claude"] = tabla_claude(leer_json(ARCHIVO_CLAUDE, {}), self.cfg,
                                                 clave_admin())
+            self.datos["departamentos"] = tabla_departamentos()
             self.publicar()
 
     def bucle(self):
@@ -1505,7 +1542,8 @@ def crear_manejador(estado):
 
         def do_POST(self):
             ruta = urllib.parse.urlparse(self.path).path
-            if ruta not in ("/api/admin/entrar", "/api/admin/salir", "/api/claude/subir", "/api/claude/borrar"):
+            if ruta not in ("/api/admin/entrar", "/api/admin/salir", "/api/claude/subir", "/api/claude/borrar",
+                            "/api/departamentos/subir", "/api/departamentos/borrar"):
                 return self.responder(404, b"No encontrado", "text/plain; charset=utf-8")
 
             def json_(codigo, objeto, extra=None):
@@ -1573,7 +1611,15 @@ def crear_manejador(estado):
                 return json_(403, {"ok": False, "admin": False,
                                    "mensaje": "Solo el administrador puede hacer esto. Entra en el modo administrador."})
             try:
-                if ruta.endswith("/borrar"):
+                if ruta == "/api/departamentos/subir":
+                    res = departamentos_importar(str(cuerpo.get("csv", "")), str(cuerpo.get("nombre", ""))[:120])
+                elif ruta == "/api/departamentos/borrar":
+                    try:
+                        ARCHIVO_DEPARTAMENTOS.unlink()
+                    except FileNotFoundError:
+                        pass
+                    res = {"ok": True, "mensaje": "Departamentos borrados."}
+                elif ruta.endswith("/borrar"):
                     res = claude_borrar(str(cuerpo.get("id", "")))
                 else:
                     res = claude_importar(str(cuerpo.get("csv", "")), str(cuerpo.get("nombre", ""))[:120],
@@ -1581,7 +1627,7 @@ def crear_manejador(estado):
             except OSError as e:
                 return json_(500, {"ok": False, "mensaje": "No se pudo guardar en el servidor: %s" % e})
             if res.get("ok"):
-                log("Claude:", res["mensaje"], "- administrador desde", self.client_address[0])
+                log("Subida:", res["mensaje"], "- administrador desde", self.client_address[0])
                 estado.recargar_claude()
             return json_(200 if res.get("ok") else 400, res)
 
